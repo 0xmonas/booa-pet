@@ -108,6 +108,8 @@ This generates:
 
 4. Inspect ready jobs and generate row strips with `$imagegen`. Each row job's input images are listed in `imagegen-jobs.json` and always include `references/canonical-base.png` plus the per-row layout guide.
 
+   **Important: generate `idle` first.** The row prompts deliberately omit the BOOA's `creature`, `vibe`, and species words. Identity comes from the image attachments, not the text — putting "hammerhead shark" in the prompt makes the model redesign instead of animate. Once the `idle` row has been recorded, every subsequent row's input list also includes `decoded/idle.png` as an additional identity anchor. `running-left` additionally lists `decoded/running-right.png` as a gait reference. If a non-idle row is generated before `idle` exists, the optional input is silently skipped and identity rests on `canonical-base.png` alone, which is weaker.
+
 5. After selecting a generated output for a row, ingest it:
 
 ```bash

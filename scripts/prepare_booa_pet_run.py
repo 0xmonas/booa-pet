@@ -49,35 +49,27 @@ def load_metadata(run_dir: Path) -> dict:
 
 
 def build_row_prompt(row: dict, md: dict) -> str:
-    name = md.get("name") or f"BOOA #{md.get('token_id')}"
-    creature = md.get("creature") or "a digital pet"
-    vibe = md.get("vibe") or ""
+    """
+    Identity comes from the attached reference images, NOT from the prompt
+    text. We deliberately do NOT mention `creature` (e.g. "hammerhead shark"),
+    `vibe`, or any species/lore words in the row prompt: the model interprets
+    those as a redesign brief and stops following the canonical reference.
+    The only textual cues in the prompt are pose, frame count, palette, and
+    style invariants. Visual identity = the image attachments.
+    """
     traits = md.get("visual_traits") or {}
-
-    def t(key: str) -> str:
-        vals = traits.get(key) or []
-        return vals[0] if vals else ""
-
-    palette = t("Palette") or "C64"
+    palette = (traits.get("Palette") or ["C64"])[0]
     parts = [
-        f"Generate a horizontal strip of {row['frames']} animation frames.",
-        f"Subject: {name} — {creature}.",
-        f"Vibe: {vibe}." if vibe else "",
-        f"Animation: {row['describe']}.",
+        f"Generate a horizontal strip of {row['frames']} animation frames showing the EXACT same character that appears in the attached canonical reference image.",
+        f"Pose: {row['describe']}.",
         "",
-        "Identity is locked to the canonical base image. Do NOT redesign the "
-        "face, head, eyes, mouth, markings, palette, outline weight, or "
-        "silhouette. Only pose changes.",
-        f"Palette: {palette}. Use only colors present in the canonical base, "
-        "plus the chroma-key background.",
-        "Pixel-art aesthetic. 1-2 px outlines. Hard stepped edges. No "
-        "antialiasing, no soft shadows, no motion lines, no floating effects.",
-        "Background: flat chroma-key, no scenery, no text, no UI, no borders.",
-        f"Frames: {row['frames']} cells in one row. Each frame fits in a "
-        "192x208 box with safe padding. Pet must not cross frame boundaries.",
-        "Use the attached layout guide image for frame count, slot spacing, "
-        "centering, and safe padding only — guide marks must not be visible "
-        "in the output.",
+        "Identity is locked to the attached reference image(s). Do NOT redesign the character. Do NOT reinterpret the species. Do NOT add or remove visual features (eyes, mouth, markings, accessories, outfit). The only thing that changes between this row and the reference is body pose.",
+        f"Palette: {palette}. Use only colors that already appear in the canonical reference image, plus the chroma-key background. Do not introduce new hues.",
+        "Pixel-art aesthetic. 1-2 px hard outlines. Stepped pixel edges. No antialiasing, no soft shadows, no glow, no motion lines, no speed marks, no floating effects.",
+        "Background: flat chroma-key only. No scenery, text, UI, borders, or shadows.",
+        f"Frames: {row['frames']} cells in one horizontal row. Each frame fits inside a 192x208 box with safe padding. The character must not cross frame boundaries.",
+        "If a layout guide image is attached, use it only for frame count, slot spacing, centering, and safe padding. Guide marks, boxes, or labels must not appear in the output.",
+        "If multiple reference images are attached, treat them all as authoritative for the same single character. Match silhouette, palette, outline weight, and identity across all of them.",
     ]
     return "\n".join(p for p in parts if p)
 
@@ -114,15 +106,35 @@ def main(argv: list[str]) -> int:
         # upstream generate-layout-guides logic later. We list the path
         # so the manifest is forward-compatible.
 
+        # Chain referencing: once `idle` has been recorded, every subsequent
+        # row should also receive idle.png as an additional reference. This
+        # gives the model a second authoritative "this is the character"
+        # anchor in addition to canonical-base.png, which we found is the
+        # difference between a faithful pose and a goblin redesign once
+        # motion language enters the prompt.
+        inputs = [
+            {"path": "references/canonical-base.png", "role": "canonical pet identity"},
+            {"path": str(guide_path.relative_to(run_dir)), "role": "layout guide", "optional": True},
+        ]
+        if row["id"] != "idle":
+            inputs.append({
+                "path": "decoded/idle.png",
+                "role": "approved idle pose — match silhouette, palette, identity",
+                "optional": True,
+            })
+        if row["id"] == "running-left":
+            inputs.append({
+                "path": "decoded/running-right.png",
+                "role": "rightward gait reference for leftward row",
+                "optional": True,
+            })
+
         job = {
             "id": row["id"],
             "kind": "row-strip",
             "frames": row["frames"],
             "prompt_file": str(prompt_path.relative_to(run_dir)),
-            "input_images": [
-                {"path": "references/canonical-base.png", "role": "canonical pet identity"},
-                {"path": str(guide_path.relative_to(run_dir)), "role": "layout guide", "optional": True},
-            ],
+            "input_images": inputs,
             "output_path": f"decoded/{row['id']}.png",
             "status": "pending",
         }
