@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# Run outputs and generated assets
+runs/
+*.run/
+decoded/
+frames/
+final/
+qa/
+imagegen-jobs.json.tmp
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+*.swp
